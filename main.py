@@ -1,5 +1,3 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 从《高考文言文实词 300（含 16 虚词）》PDF 解析：
   • word_tag_map : dict[str, str]   —  “字” ➜ “三位序号+字” 标签（顺序按首次出现）
@@ -11,7 +9,7 @@ from pathlib import Path
 import re
 import pdfplumber
 from tqdm import tqdm
-from printer import print_table
+import csv
 
 # ========= 配置 =========
 PDF_PATH = Path("input.pdf")  # 改为你的 PDF 路径
@@ -41,6 +39,16 @@ def parse_cards(pdf_path: Path):
     # 捕获 [字]  —— 允许 1-n 个汉字，但通常只有 1 个
     brk_pat = re.compile(r"\[([一-龥]+?)\]")
 
+    # 缓冲区，用于合并被拆行的内容
+    buf_meaning: str | None = None
+    buf_example: list[str] = []
+
+    def _flush():
+        nonlocal buf_meaning, buf_example
+        example_joined = "".join(buf_example)
+        cards.append([example_joined, buf_meaning or ""])
+        buf_meaning, buf_example = None, []
+
     with pdfplumber.open(pdf_path) as pdf:
         for page in tqdm(pdf.pages, desc="进度", unit="页"):
             for table in page.extract_tables():
@@ -56,26 +64,28 @@ def parse_cards(pdf_path: Path):
                     if not (meaning and example):
                         continue  # 词义或例句为空，跳过
 
-                    # ① 尝试在例句里找 [字]
-                    m = brk_pat.search(example)
-                    if not m:
-                        continue  # 没有方括号标记时，无法确定关键字，跳过
-                    word = m.group(1)
+                    if meaning:
+                        buf_meaning, buf_example = meaning, []
 
-                    # ② 记录字典（若首次出现）
-                    if word not in word_tag_map:
-                        tag = f"{len(word_tag_map) + 1:03d}{word}"
-                        word_tag_map[word] = tag
+                    if example:
+                        buf_example.append(example)
 
-                    # ③ 生成 front —— 把首次 [字] 替换为红色字
-                    # front = brk_pat.sub(HIGHLIGHT.format(word), example, count=1)
+                    combined_example = "".join(buf_example)
+                    m = brk_pat.search(combined_example)
+                    if m:
+                        word = m.group(1)
+                        if word not in word_tag_map:
+                            seq = len(word_tag_map) + 1
+                            word_tag_map[word] = f"{seq:03d}{word}"
 
-                    cards.append([example, meaning])
+                        _flush()
 
+    pattern = re.compile(r"\[([^\]]+?)\]")
     for card in cards:
         example = card[0]
         index = example.find("[")
         word = example[index + 1]
+        card[0] = pattern.sub(lambda m: HIGHLIGHT.format(m.group(1)), example)
         card.append(word_tag_map[word])
 
     return cards
@@ -83,4 +93,7 @@ def parse_cards(pdf_path: Path):
 
 if __name__ == "__main__":
     cards = parse_cards(PDF_PATH)
-    print_table(cards)
+    with open("output.csv", "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerows(cards)
+    print("over")
