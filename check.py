@@ -1,8 +1,4 @@
-#!/usr/bin/env python
-
-# usage:
-# python check.py example.json
-
+#!/usr/bin/env python3
 import json
 import re
 import sys
@@ -19,16 +15,18 @@ def lint(data: Any) -> List[str]:
     """Return a list of human-readable error messages."""
     errors: List[str] = []
 
+    # ── root object check ────────────────────────────────────────────────
     if not isinstance(data, dict):
         return ["$: root must be an object"]
 
     if not data:
         errors.append("$: object must contain at least one key")
 
+    # ── iterate over key/value pairs ─────────────────────────────────────
     for key, val in data.items():
         path = f"$/{key}"
 
-        # ── key check ─────────────────────────────────────────────────────────
+        # ── key check ────────────────────────────────────────────────────
         if not isinstance(key, str):
             errors.append(f"{path}: key is not a string")
             continue
@@ -38,17 +36,18 @@ def lint(data: Any) -> List[str]:
 
         han_char = key[-1]  # 取键中的汉字
 
-        # ── value (outer list) check ────────────────────────────────────────
+        # ── value (outer list) check ─────────────────────────────────────
         if not isinstance(val, list):
             errors.append(f"{path}: value must be a list")
             continue
         if not val:
             errors.append(f"{path}: list must contain at least one element")
 
-        # ── inner pair checks ───────────────────────────────────────────────
+        # ── inner pair checks ────────────────────────────────────────────
         for i, pair in enumerate(val):
             ppath = f"{path}[{i}]"
 
+            # 类型与长度
             if not isinstance(pair, list):
                 errors.append(f"{ppath}: expected list, got {type(pair).__name__}")
                 continue
@@ -58,17 +57,26 @@ def lint(data: Any) -> List[str]:
 
             first, second = pair
 
-            # 类型检查
+            # ── 类型检查 ────────────────────────────────────────────────
             if not isinstance(first, str):
                 errors.append(f"{ppath}[0]: must be string")
             if not isinstance(second, str):
                 errors.append(f"{ppath}[1]: must be string")
 
-            # 新增规则 1：第一项必须包含键中的汉字
-            if isinstance(first, str) and han_char not in first:
-                errors.append(f"{ppath}[0]: must contain the character '{han_char}'")
+            # ── 规则：first 必须出现 [汉]，且所有汉都被 [] 包裹 ──────────
+            if isinstance(first, str):
+                han_escaped = re.escape(han_char)
+                enclosed_once = rf"\[{han_escaped}\]"  # 至少一次 [汉]
+                unenclosed_any = rf"(?<!\[){han_escaped}(?!\])"  # 裸奔 / 半裸
 
-            # 新增规则 2：第二项需含至少一个汉字
+                if not re.search(enclosed_once, first) or re.search(
+                    unenclosed_any, first
+                ):
+                    errors.append(
+                        f"{ppath}[0]: every '{han_char}' must appear exactly as '[{han_char}]'"
+                    )
+
+            # ── 规则：second 至少含一个汉字 ───────────────────────────
             if isinstance(second, str) and not HAS_CJK_RE.search(second):
                 errors.append(
                     f"{ppath}[1]: must contain at least one Chinese character"
@@ -77,6 +85,7 @@ def lint(data: Any) -> List[str]:
     return errors
 
 
+# ──────────────────────────────────────────────
 def main() -> None:
     if len(sys.argv) != 2:
         print("Usage: python check.py <file.json>", file=sys.stderr)
