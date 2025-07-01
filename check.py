@@ -35,6 +35,11 @@ def lint(data: Any) -> List[str]:
             continue
 
         han_char = key[-1]  # 取键中的汉字
+        han_escaped = re.escape(han_char)
+
+        appear_once = rf"{han_escaped}"  # 至少一次 汉
+        enclosed_once = rf"\[{han_escaped}\]"  # 至少一次 汉
+        unenclosed_any = rf"(?<!\[){han_escaped}(?!\])"  # 裸奔 / 半裸
 
         # ── value (outer list) check ─────────────────────────────────────
         if not isinstance(val, list):
@@ -65,16 +70,18 @@ def lint(data: Any) -> List[str]:
 
             # ── 规则：first 必须出现 [汉]，且所有汉都被 [] 包裹 ──────────
             if isinstance(first, str):
-                han_escaped = re.escape(han_char)
-                enclosed_once = rf"\[{han_escaped}\]"  # 至少一次 [汉]
-                unenclosed_any = rf"(?<!\[){han_escaped}(?!\])"  # 裸奔 / 半裸
-
-                if not re.search(enclosed_once, first) or re.search(
-                    unenclosed_any, first
-                ):
+                # ❶ 没出现任何 [汉]
+                if not re.search(appear_once, first):
+                    errors.append(f"{ppath}[0]: must contain the char '{han_char}'")
+                # ❷ 出现了裸奔/半裸汉字
+                if re.search(unenclosed_any, first):
                     errors.append(
-                        f"{ppath}[0]: every '{han_char}' must appear exactly as '[{han_char}]'"
+                        f"{ppath}[0]: every '{han_char}' must be enclosed in '[' and ']'"
                     )
+
+                # fucking!!!
+                if not re.search(enclosed_once, first):
+                    errors.append(f"{ppath}[0]: must contain the string '[{han_char}]'")
 
             # ── 规则：second 至少含一个汉字 ───────────────────────────
             if isinstance(second, str) and not HAS_CJK_RE.search(second):
